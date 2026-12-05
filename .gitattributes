@@ -1,0 +1,8 @@
+# Normalise line endings. .sh files with CRLF break on Linux CI with
+# "$'\r': command not found" — force LF for anything a shell reads.
+* text=auto eol=lf
+*.sh text eol=lf
+*.sql text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.bat text eol=crlf
