@@ -1,0 +1,27 @@
+# Local Postgres with pgvector, for running the real migrations + RLS tests.
+#
+#   docker compose up -d db
+#   npm run db:reset      # applies docker/init stub, then supabase/migrations/*
+#   npm run test:db       # asserts the RLS policies actually hold
+#
+# This is NOT Supabase. It reproduces the two things the app depends on:
+# pgvector with an HNSW index, and auth.uid() semantics, so the security model
+# can be verified on any machine without a cloud account.
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    container_name: team-spark-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: team_spark
+    ports:
+      - "5433:5432"
+    volumes:
+      - ./docker/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d team_spark"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
