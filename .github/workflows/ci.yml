@@ -5,22 +5,208 @@ on:
     branches: [main, master, dev]
   pull_request:
 
+# 最小权限；只有需要读仓库内容
 permissions:
   contents: read
 
+# 同分支/同 PR 的新提交取消旧运行，别让排队消耗额度
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # 构建期占位值：Supabase 凭证只在运行时真正使用，构建不需要真凭证
+  NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-anon-key
+  # E2E 用桩 embedder，避免下载 ~90MB 的 transformer 模型
+  EMBEDDER: stub
+
 jobs:
-  build:
+  # ---------------------------------------------------------------------------
+  # 类型 / Lint / 单测覆盖率
+  # ---------------------------------------------------------------------------
+  quality:
+    name: quality (typecheck + lint + unit)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
+
       - uses: actions/setup-node@v5
         with:
-          node-version: "22"
+          node-version: '22'
           cache: npm
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run build
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests with coverage
+        run: npm run test:coverage
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # ---------------------------------------------------------------------------
+  # 数据库：真实 Postgres + pgvector，跑真实迁移与真实 RLS 断言。
+  # 这不是装饰 —— psql 非 0 退出（任一 raise exception）就让 job 红。
+  # ---------------------------------------------------------------------------
+  db:
+    name: db (RLS proof)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      db:
+        image: pgvector/pgvector:pg17
         env:
-          # 构建期占位值：Supabase 凭证只在运行时真正使用
-          NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-anon-key
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: team_spark
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d team_spark"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v5
+
+      # psql 客户端与 service 容器同大版本，避免驱动不匹配
+      - name: Install psql client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client
+
+      - name: Apply auth stub
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: team_spark
+        run: psql --no-psqlrc -v ON_ERROR_STOP=1 -f docker/init/00-auth-stub.sql
+
+      - name: Apply migrations (sorted)
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: team_spark
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(supabase/migrations/*.sql)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::supabase/migrations 下没有 .sql 文件"
+            exit 1
+          fi
+          for f in "${files[@]}"; do
+            echo "── applying $f"
+            psql --no-psqlrc -q -v ON_ERROR_STOP=1 -f "$f"
+          done
+
+      - name: Run RLS test suite (fails job on any assertion)
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: team_spark
+        run: |
+          # 输出会被校验：\echo 'ALL RLS TESTS PASSED' 必须出现，确保脚本真的
+          # 跑到结尾，而不是中途被 `set client_min_messages` 之类静默吞掉。
+          out=$(psql --no-psqlrc -q -v ON_ERROR_STOP=1 -f supabase/tests/rls.test.sql)
+          printf '%s\n' "$out"
+          if ! printf '%s\n' "$out" | grep -q 'ALL RLS TESTS PASSED'; then
+            echo "::error::RLS 测试未打印通过标记，视为失败"
+            exit 1
+          fi
+
+      # 同一套 psql 断言只覆盖策略；这里再把 search_ideas / match_ideas 的
+      # 分页、过滤、排序语义跑一遍真实 SQL。两者互补，不能相互替代。
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: SQL function semantics against the real database
+        env:
+          DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/team_spark
+        run: npx vitest run src/lib/data/__tests__/sql-functions.integration.spec.ts
+
+  # ---------------------------------------------------------------------------
+  # 生产构建（占位凭证即可）
+  # ---------------------------------------------------------------------------
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Production build
+        run: npm run build
+
+  # ---------------------------------------------------------------------------
+  # E2E：生产构建 + Playwright chromium。
+  # 冒烟用例不依赖数据库；需要 DB 的用例在 spec 内 test.skip。
+  # ---------------------------------------------------------------------------
+  e2e:
+    name: e2e (playwright)
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Build
+        run: npm run build
+
+      - name: Run E2E
+        run: npm run test:e2e
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 7

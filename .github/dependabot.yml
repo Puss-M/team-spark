@@ -1,0 +1,33 @@
+version: 2
+updates:
+  # npm 依赖：次版本/补丁版本合并成一条 PR，降低评审噪音
+  - package-ecosystem: 'npm'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+      time: '04:00'
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        applies-to: version-updates
+        update-types: ['minor', 'patch']
+    commit-message:
+      prefix: 'chore(deps)'
+      include: 'scope'
+
+  # GitHub Actions 自身也纳入更新，避免 action 版本腐化
+  - package-ecosystem: 'github-actions'
+    directory: '/'
+    schedule:
+      interval: 'weekly'
+      day: 'monday'
+      time: '04:00'
+    open-pull-requests-limit: 3
+    groups:
+      actions-minor-and-patch:
+        applies-to: version-updates
+        update-types: ['minor', 'patch']
+    commit-message:
+      prefix: 'chore(ci)'
+      include: 'scope'
