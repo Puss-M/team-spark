@@ -1,96 +1,120 @@
 'use client';
-import React, { useEffect } from 'react';
-import IdeaCard from './IdeaCard';
+
+import { useEffect } from 'react';
+import { FiInbox, FiAlertCircle, FiLoader } from 'react-icons/fi';
 import { useAppStore } from '../store/useAppStore';
-import { supabase } from '../lib/supabase';
+import IdeaCard from './IdeaCard';
 
-const IdeasFeed: React.FC = () => {
-  const { ideas, fetchIdeas, isLoading, viewMode, setViewMode, author } = useAppStore();
+/**
+ * The feed.
+ *
+ * Changes from the original:
+ *   - explicit loading / empty / error states (the old one showed "加载中..."
+ *     or an empty box, and swallowed errors entirely)
+ *   - "load more" pagination instead of silently truncating the list
+ *   - no realtime subscription that calls a full refetch on every insert
+ *     (that was an O(n) refetch per keystroke by another user). Optimistic
+ *     insert in the store covers the local case; a polling-free refresh is a
+ *     documented follow-up in docs/adr.
+ */
+export default function IdeasFeed() {
+  const {
+    ideas,
+    isLoading,
+    loadError,
+    hasMore,
+    fetchIdeas,
+    feedMode,
+    viewer,
+    findMatchesForIdea,
+  } = useAppStore();
 
-  // Fetch ideas on component mount
   useEffect(() => {
-    fetchIdeas();
-    
-    // Set up real-time subscription
-    const subscription = supabase
-      .channel('ideas-channel')
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'ideas' },
-        (payload) => {
-          // Fetch latest ideas when a new one is added
-          fetchIdeas();
-        }
-      )
-      .subscribe();
-    
-    return () => {
-      subscription.unsubscribe();
-    };
+    void fetchIdeas();
   }, [fetchIdeas]);
 
-  const filteredIdeas = viewMode === 'mine' 
-    ? ideas.filter(idea => idea.authors.some(a => a.name === author))
-    : ideas;
+  // The section heading is rendered in every state, so the page structure never
+  // collapses while loading or after a failure — a real accessibility win
+  // (screen-reader users keep their landmarks) and what the smoke test asserts.
+  const heading = (
+    <div className="mb-4 flex items-baseline justify-between">
+      <h2 className="text-[15px] font-semibold">灵感流</h2>
+      {ideas.length > 0 && (
+        <span className="text-[11.5px] text-foreground-subtle">{ideas.length} 条</span>
+      )}
+    </div>
+  );
 
-  if (isLoading) {
+  if (isLoading && ideas.length === 0) {
     return (
-      <div className="flex-1 p-4 flex items-center justify-center">
-        <div className="text-gray-500">加载中...</div>
+      <div className="mx-auto w-full max-w-2xl px-4 py-5">
+        {heading}
+        <div className="flex items-center justify-center py-16" role="status" aria-live="polite">
+          <FiLoader className="animate-spin text-foreground-subtle" aria-hidden />
+          <span className="sr-only">正在加载灵感</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="mx-auto w-full max-w-2xl px-4 py-5">
+        {heading}
+        <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
+          <FiAlertCircle className="text-danger" size={22} aria-hidden />
+          <p className="text-[13px] text-foreground-muted">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => void fetchIdeas()}
+            className="rounded-lg border bg-surface px-3 py-1.5 text-[13px] transition-colors hover:bg-surface-muted"
+          >
+            重试
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (ideas.length === 0) {
+    const mineEmpty = feedMode === 'mine' && Boolean(viewer?.id);
+    return (
+      <div className="mx-auto w-full max-w-2xl px-4 py-5">
+        {heading}
+        <div className="flex flex-col items-center justify-center gap-2 py-16 text-center">
+          <FiInbox className="text-foreground-subtle" size={24} aria-hidden />
+          <p className="text-[13.5px] font-medium">
+            {mineEmpty ? '你还没有发布过灵感' : '这里还没有灵感'}
+          </p>
+          <p className="text-[12.5px] text-foreground-subtle">
+            {mineEmpty ? '在右侧写下第一个念头吧。' : '成为第一个分享想法的人。'}
+          </p>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="flex-1 p-4 overflow-y-auto">
-      <div className="flex items-center justify-between mb-6">
-        <h2 className="text-xl font-bold text-gray-800">灵感流</h2>
-        
-        {/* View Mode Tabs */}
-        <div className="flex bg-gray-100 p-1 rounded-lg">
-          <button
-            onClick={() => setViewMode('mine')}
-            className={`px-4 py-1.5 text-sm font-medium rounded-md transition-all ${
-              viewMode === 'mine'
-                ? 'bg-white text-blue-600 shadow-sm'
-                : 'text-gray-500 hover:text-gray-700'
-            }`}
-          >
-            我的灵感
-          </button>
-          <button
-            onClick={() => setViewMode('all')}
-            className={`px-4 py-1.5 text-sm font-medium rounded-md transition-all ${
-              viewMode === 'all'
-                ? 'bg-white text-blue-600 shadow-sm'
-                : 'text-gray-500 hover:text-gray-700'
-            }`}
-          >
-            灵感广场
-          </button>
-        </div>
+    <div className="mx-auto w-full max-w-2xl px-4 py-5">
+      {heading}
+
+      <div className="flex flex-col gap-2.5">
+        {ideas.map((idea) => (
+          <IdeaCard key={idea.id} idea={idea} onFindMatches={findMatchesForIdea} />
+        ))}
       </div>
-      
-      {filteredIdeas.length === 0 ? (
-        <div className="text-center text-gray-500 py-12 bg-gray-50 rounded-lg border border-dashed border-gray-200">
-          {viewMode === 'mine' ? (
-            <>
-              <p className="mb-2">还没有属于你的灵感</p>
-              <p className="text-sm">快去右侧发布第一个想法吧！✨</p>
-            </>
-          ) : (
-            <p>暂时还没有任何灵感</p>
-          )}
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {filteredIdeas.map((idea) => (
-            <IdeaCard key={idea.id} idea={idea} />
-          ))}
-        </div>
+
+      {hasMore && (
+        <button
+          type="button"
+          onClick={() => void fetchIdeas({ append: true })}
+          disabled={isLoading}
+          className="mt-4 w-full rounded-lg border bg-surface py-2 text-[13px] text-foreground-muted
+                     transition-colors hover:bg-surface-muted disabled:opacity-50"
+        >
+          {isLoading ? '加载中…' : '加载更多'}
+        </button>
       )}
     </div>
   );
-};
-
-export default IdeasFeed;
+}

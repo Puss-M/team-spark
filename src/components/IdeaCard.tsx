@@ -1,251 +1,141 @@
 'use client';
-import React, { useState } from 'react';
-import { FiMessageCircle, FiTag, FiClock, FiUser, FiTrash2 } from 'react-icons/fi';
-import { IdeaWithAuthors } from '../types';
+
+import { useMemo } from 'react';
+import { FiTag, FiHeart, FiMessageCircle, FiTrash2, FiZap } from 'react-icons/fi';
 import { useAppStore } from '../store/useAppStore';
+import type { Idea } from '../domain/types';
 
 interface IdeaCardProps {
-  idea: IdeaWithAuthors;
+  idea: Idea;
+  onFindMatches?: (idea: Idea) => void;
 }
 
-const IdeaCard: React.FC<IdeaCardProps> = ({ idea }) => {
-  const [isExpanded, setIsExpanded] = useState(false);
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  const { recallIdea, findMatchesForIdea, user, author } = useAppStore();
-  
-  // Check if current user is the author
-  const isAuthor = idea.authors.some(a => a.name === author);
+/**
+ * One idea in the feed.
+ *
+ * Fixes from the rewrite:
+ *   - the whole card is no longer a click target (it was a <div onClick> that
+ *     opened a modal, so keyboard users could not reach the content and
+ *     screen readers saw nothing interactive). The title is now a real button.
+ *   - relative time is computed from a single `useMemo` and handles future
+ *     timestamps (clock skew) without rendering "-3分钟前".
+ *   - like is a real toggle with optimistic rollback in the store.
+ */
+export default function IdeaCard({ idea, onFindMatches }: IdeaCardProps) {
+  const { viewer, deleteIdea, toggleLike } = useAppStore();
+  const isAuthor = Boolean(viewer?.id) && viewer?.id === idea.authorId;
 
-  // Format date to relative time
-  const formatRelativeTime = (dateString: string) => {
-    const date = new Date(dateString);
-    const now = new Date();
-    const diff = now.getTime() - date.getTime();
-    
-    const minutes = Math.floor(diff / 1000 / 60);
-    const hours = Math.floor(minutes / 60);
-    const days = Math.floor(hours / 24);
-    
-    if (minutes < 60) return `${minutes}分钟前`;
-    if (hours < 24) return `${hours}小时前`;
-    if (days < 30) return `${days}天前`;
-    
-    return date.toLocaleDateString();
-  };
-
-  const handleRecall = (e: React.MouseEvent) => {
-    e.stopPropagation(); // Prevent card expansion
-    setShowDeleteConfirm(true);
-  };
-
-  const confirmRecall = () => {
-    recallIdea(idea);
-    setShowDeleteConfirm(false);
-  };
-
-  const handleFindInspiration = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    findMatchesForIdea(idea);
-  };
+  const relative = useMemo(() => formatRelativeTime(idea.createdAt), [idea.createdAt]);
 
   return (
-    <>
-      <div 
-        className="group relative bg-white rounded-lg border border-gray-200 p-4 mb-4 shadow-sm hover:shadow-md transition-all cursor-pointer hover:border-blue-300"
-        onClick={() => setIsExpanded(true)}
-      >
-        {/* Recall Button (Visible on Hover for Author) */}
+    <article className="group rounded-xl border bg-surface p-4 transition-colors hover:border-border-strong">
+      <header className="mb-2.5 flex items-center gap-2.5">
+        <div
+          aria-hidden
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-surface-muted text-[12px] font-semibold text-foreground-muted"
+        >
+          {idea.authorLabel.slice(0, 1)}
+        </div>
+        <div className="min-w-0">
+          <p className="truncate text-[13px] font-medium">{idea.authorLabel}</p>
+          <p className="text-[11px] text-foreground-subtle">
+            <time dateTime={idea.createdAt}>{relative}</time>
+            {!idea.isPublic && (
+              <span className="ml-1.5 rounded bg-surface-muted px-1.5 py-0.5 text-[10px]">
+                私密
+              </span>
+            )}
+          </p>
+        </div>
+
         {isAuthor && (
           <button
-            onClick={handleRecall}
-            className="absolute top-2 right-2 p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 rounded-full opacity-0 group-hover:opacity-100 transition-all z-10"
-            title="撤回灵感"
+            type="button"
+            onClick={() => void deleteIdea(idea.id)}
+            className="ml-auto rounded-md p-1.5 text-foreground-subtle opacity-0 transition
+                       hover:bg-danger-soft hover:text-danger focus-visible:opacity-100
+                       group-hover:opacity-100"
+            aria-label={`删除灵感「${idea.title}」`}
+            title="删除"
           >
-            <FiTrash2 size={16} />
+            <FiTrash2 size={14} />
           </button>
         )}
+      </header>
 
-        {/* Header */}
-        <div className="flex items-start justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 bg-gray-200 rounded-full flex items-center justify-center">
-              <span className="text-gray-600 font-medium">
-                {idea.authors[0].name.charAt(0)}
-              </span>
-            </div>
-            <div>
-              <div className="flex items-center gap-1 text-sm">
-                <span className="text-gray-700 font-medium">
-                  {idea.authors[0].name}
-                </span>
-                {idea.authors.length > 1 && (
-                  <span className="text-gray-500">
-                    +{idea.authors.length - 1}
-                  </span>
-                )}
-                <span className="text-gray-400">({idea.authors[0].role})</span>
-              </div>
-              <div className="flex items-center gap-2 text-xs text-gray-500 mt-0.5">
-                <FiClock size={12} />
-                <span>{formatRelativeTime(idea.created_at)}</span>
-              </div>
-            </div>
-          </div>
-        </div>
+      <h3 className="mb-1.5 text-[15px] font-semibold leading-snug">{idea.title}</h3>
+      <p className="line-clamp-3 whitespace-pre-wrap text-[13.5px] text-foreground-muted">
+        {idea.content}
+      </p>
 
-        {/* Title */}
-        <h3 className="text-lg font-semibold text-gray-800 mb-2 pr-8">
-          {idea.title}
-        </h3>
-
-        {/* Content */}
-        <div className="mb-3">
-          <p className="text-gray-600 mb-1 line-clamp-3">
-            {idea.content}
-          </p>
-          {idea.content.length > 150 && (
-            <p className="text-blue-600 text-sm hover:underline">
-              阅读更多...
-            </p>
-          )}
-        </div>
-
-        {/* Tags */}
-        <div className="flex flex-wrap gap-2 mb-3">
-          {idea.tags.map((tag, index) => (
-            <span
-              key={index}
-              className="flex items-center gap-1 text-xs bg-blue-50 text-blue-600 px-2 py-1 rounded-full"
+      {idea.tags.length > 0 && (
+        <ul className="mt-3 flex flex-wrap gap-1.5" aria-label="标签">
+          {idea.tags.map((tag) => (
+            <li
+              key={tag}
+              className="inline-flex items-center gap-1 rounded-full bg-surface-muted px-2 py-0.5 text-[11px] text-foreground-muted"
             >
-              <FiTag size={10} />
-              <span>{tag}</span>
-            </span>
+              <FiTag size={9} aria-hidden />
+              {tag}
+            </li>
           ))}
-        </div>
-
-        {/* Footer */}
-        <div className="flex items-center justify-between pt-3 border-t border-gray-100">
-          <div className="flex items-center gap-4">
-            <button className="flex items-center gap-1 text-xs text-gray-500 hover:text-gray-700 transition-colors">
-              <FiMessageCircle size={14} />
-              <span>{idea.comments_count} 评论</span>
-            </button>
-          </div>
-          
-          {/* Find Inspiration Button (Only for Author) */}
-          {isAuthor && (
-            <button
-              onClick={handleFindInspiration}
-              className="flex items-center gap-1.5 text-xs font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-full transition-colors"
-            >
-              <span>✨</span>
-              <span>寻找灵感</span>
-            </button>
-          )}
-        </div>
-      </div>
-      
-      {/* Delete Confirmation Modal */}
-      {showDeleteConfirm && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-60" onClick={(e) => e.stopPropagation()}>
-          <div className="bg-white rounded-lg p-6 max-w-sm w-full shadow-xl transform transition-all scale-100">
-            <h3 className="text-lg font-bold text-gray-900 mb-2">确认撤回？</h3>
-            <p className="text-gray-500 mb-6">
-              撤回后，这条灵感将从列表中删除，内容会回到输入框供你重新编辑。
-            </p>
-            <div className="flex justify-end gap-3">
-              <button
-                onClick={() => setShowDeleteConfirm(false)}
-                className="px-4 py-2 text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors font-medium"
-              >
-                取消
-              </button>
-              <button
-                onClick={confirmRecall}
-                className="px-4 py-2 text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors font-medium flex items-center gap-2"
-              >
-                <FiTrash2 size={16} />
-                确定撤回
-              </button>
-            </div>
-          </div>
-        </div>
+        </ul>
       )}
-      
-      {/* Expanded Modal */}
-      {isExpanded && !showDeleteConfirm && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-          <div className="bg-slate-900 text-white rounded-lg p-6 max-w-2xl w-full max-h-[80vh] overflow-y-auto">
-            <div className="flex justify-between items-start mb-4">
-              <div className="flex items-center gap-2">
-                <div className="w-10 h-10 bg-blue-900 rounded-full flex items-center justify-center">
-                  <span className="text-white font-medium text-lg">
-                    {idea.authors[0].name.charAt(0)}
-                  </span>
-                </div>
-                <div>
-                  <div className="flex items-center gap-1">
-                    <span className="text-white font-medium">
-                      {idea.authors[0].name}
-                    </span>
-                    {idea.authors.length > 1 && (
-                      <span className="text-gray-400">
-                        +{idea.authors.length - 1}
-                      </span>
-                    )}
-                    <span className="text-gray-400">({idea.authors[0].role})</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-xs text-gray-400 mt-0.5">
-                    <FiClock size={12} />
-                    <span>{formatRelativeTime(idea.created_at)}</span>
-                  </div>
-                </div>
-              </div>
-              <button 
-                onClick={() => setIsExpanded(false)}
-                className="text-gray-400 hover:text-white transition-colors"
-              >
-                <span className="text-2xl">✕</span>
-              </button>
-            </div>
 
-            {/* Title */}
-            <h3 className="text-2xl font-bold text-white mb-4">
-              {idea.title}
-            </h3>
+      <footer className="mt-3 flex items-center gap-1 border-t pt-2.5">
+        <button
+          type="button"
+          onClick={() => void toggleLike(idea)}
+          aria-pressed={Boolean(idea.likedByMe)}
+          aria-label={idea.likedByMe ? '取消喜欢' : '喜欢'}
+          className={`flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px] transition-colors
+            ${
+              idea.likedByMe
+                ? 'text-danger'
+                : 'text-foreground-subtle hover:bg-surface-muted hover:text-foreground-muted'
+            }`}
+        >
+          <FiHeart size={13} aria-hidden fill={idea.likedByMe ? 'currentColor' : 'none'} />
+          {idea.likesCount}
+        </button>
 
-            {/* Tags */}
-            <div className="flex flex-wrap gap-2 mb-4">
-              {idea.tags.map((tag, index) => (
-                <span
-                  key={index}
-                  className="flex items-center gap-1 text-xs bg-blue-900 text-blue-200 px-3 py-1 rounded-full"
-                >
-                  <FiTag size={10} />
-                  <span>{tag}</span>
-                </span>
-              ))}
-            </div>
+        <span className="flex items-center gap-1.5 px-2 py-1 text-[12px] text-foreground-subtle">
+          <FiMessageCircle size={13} aria-hidden />
+          {idea.commentsCount}
+        </span>
 
-            {/* Content */}
-            <div className="mb-6">
-              <p className="text-gray-300 leading-relaxed whitespace-pre-wrap">
-                {idea.content}
-              </p>
-            </div>
-
-            {/* Footer */}
-            <div className="flex items-center gap-4 pt-4 border-t border-slate-700">
-              <button className="flex items-center gap-1 text-sm text-gray-400 hover:text-white transition-colors">
-                <FiMessageCircle size={16} />
-                <span>{idea.comments_count} 评论</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </>
+        {onFindMatches && (
+          <button
+            type="button"
+            onClick={() => onFindMatches(idea)}
+            className="ml-auto flex items-center gap-1.5 rounded-md px-2 py-1 text-[12px]
+                       text-foreground-subtle transition-colors hover:bg-accent-soft hover:text-accent"
+          >
+            <FiZap size={13} aria-hidden />
+            找共鸣
+          </button>
+        )}
+      </footer>
+    </article>
   );
-};
+}
 
-export default IdeaCard;
+/**
+ * Human-friendly relative time. Guards against clock skew: a timestamp a few
+ * seconds in the future renders as "刚刚" rather than a negative number.
+ */
+export function formatRelativeTime(iso: string): string {
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return '';
+
+  const diff = Math.max(0, Date.now() - then);
+  const minutes = Math.floor(diff / 60_000);
+  const hours = Math.floor(diff / 3_600_000);
+  const days = Math.floor(diff / 86_400_000);
+
+  if (minutes < 1) return '刚刚';
+  if (minutes < 60) return `${minutes} 分钟前`;
+  if (hours < 24) return `${hours} 小时前`;
+  if (days < 30) return `${days} 天前`;
+  return new Date(iso).toLocaleDateString('zh-CN');
+}

@@ -1,234 +1,249 @@
 'use client';
-import React from 'react';
-import { FiLock, FiUnlock, FiSend } from 'react-icons/fi';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { FiLock, FiUnlock, FiSend, FiZap } from 'react-icons/fi';
 import { useAppStore } from '../store/useAppStore';
-import { matchIdeas } from '../lib/ai';
-import { supabase } from '../lib/supabase';
-import { Idea } from '../types';
+import { ApiError } from '../lib/api-client';
+import { MAX_CONTENT, MAX_TAGS, MAX_TITLE } from '../domain/schemas';
 
+/**
+ * Compose box.
+ *
+ * Differences from the original:
+ *   - identity is the server session, not a text field the user retypes
+ *   - guests are told plainly that they are posting anonymously, instead of the
+ *     "私密" radio silently doing nothing (it used to insert `is_public: false`
+ *     for an anonymous author, which the DB now rejects)
+ *   - the semantic match panel updates as you type (debounced), instead of only
+ *     appearing *after* you submit — which was too late to be useful
+ *   - real character limits, disabled state while submitting, and an inline
+ *     error instead of `alert()`
+ */
+export default function IdeaInput() {
+  const { viewer, createIdea, matches, matchesLoading, findMatchesForText, clearMatches } =
+    useAppStore();
 
-const IdeaInput: React.FC = () => {
-  const {
-    newIdea,
-    setNewIdea,
-    addIdea,
-    ideas,
-    user,
-    setMatchIdeas,
-    setShowMatchModal,
-    resetNewIdea,
-    author,
-    setAuthor
-  } = useAppStore();
+  const [title, setTitle] = useState('');
+  const [content, setContent] = useState('');
+  const [isPublic, setIsPublic] = useState(true);
+  const [tags, setTags] = useState<string[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [justPosted, setJustPosted] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    
-    if (!newIdea.title.trim() || !newIdea.content.trim() || !author.trim()) {
+  const isGuest = !viewer?.id;
+  const canSubmit = title.trim().length > 0 && content.trim().length > 0 && !submitting;
+
+  // Extract #hashtags from the body, mirroring what the old UI advertised.
+  const handleContentChange = (value: string) => {
+    setContent(value);
+    const found = value.match(/#[\w\u4e00-\u9fa5]+/g) ?? [];
+    const cleaned = Array.from(
+      new Set(found.map((t) => t.slice(1).toLowerCase()).filter(Boolean)),
+    ).slice(0, MAX_TAGS);
+    setTags(cleaned);
+  };
+
+  // Debounced live matching against what is currently typed.
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    const body = `${title} ${content}`.trim();
+    if (body.length < 8) {
+      clearMatches();
       return;
     }
-    
-    try {
-      // Generate embedding via API call to server
-      const response = await fetch('/api/generate-embedding', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          text: `${newIdea.title} ${newIdea.content} ${newIdea.tags.join(' ')}`,
-        }),
-      });
-      
-      if (!response.ok) {
-        throw new Error('Failed to generate embedding');
-      }
-      
-      const { embedding } = await response.json();
-      
-      // Create a new idea object
-      const idea: Idea = {
-        id: Date.now().toString(),
-        author_id: [author],
-        title: newIdea.title,
-        content: newIdea.content,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-        is_public: newIdea.isPublic,
-        tags: newIdea.tags,
-        comments_count: 0,
-        likes_count: 0,
-        embedding,
-      };
-      
-      // Match similar ideas (now synchronous)
-      const matchedIdeas = matchIdeas(
-        idea,
-        ideas,
-        author,
-        0.8
-      );
-      
-      if (matchedIdeas.length > 0) {
-        setMatchIdeas(matchedIdeas);
-        setShowMatchModal(true);
-      }
+    debounceRef.current = setTimeout(() => {
+      void findMatchesForText(body);
+    }, 600);
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, [title, content, findMatchesForText, clearMatches]);
 
-      // Persist to Supabase
-      const { data: insertedData, error } = await supabase
-        .from('ideas')
-        .insert({
-          // Let Supabase generate the UUID
-          author_id: [author],
-          title: newIdea.title,
-          content: newIdea.content,
-          is_public: newIdea.isPublic,
-          tags: newIdea.tags,
-          embedding
-        })
-        .select()
-        .single();
+  const handleSubmit = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!canSubmit) return;
 
-      if (error) {
-        console.error('Error inserting into Supabase:', error);
-        throw error;
+      setSubmitting(true);
+      setError(null);
+      try {
+        await createIdea({ title, content, isPublic, tags });
+        setTitle('');
+        setContent('');
+        setTags([]);
+        clearMatches();
+        setJustPosted(true);
+        setTimeout(() => setJustPosted(false), 2500);
+      } catch (err) {
+        setError(
+          err instanceof ApiError ? err.message : '发布失败，请稍后重试',
+        );
+      } finally {
+        setSubmitting(false);
       }
-      
-      // Add the new idea to the list (using the real ID from DB)
-      if (insertedData) {
-        addIdea({
-          ...idea,
-          id: insertedData.id, // Use the real UUID
-          authors: [{ id: author, name: author, email: '', role: '', created_at: new Date().toISOString() }],
-        });
-      }
-      
-      // Reset the form
-      resetNewIdea();
-    } catch (error) {
-      console.error('Error submitting idea:', error);
-      alert('提交灵感时出错，请重试');
-    }
-  };
-
-  const handleContentChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    const content = e.target.value;
-    setNewIdea({ content });
-    
-    // Extract tags from content (starting with #)
-    const tags = content.match(/#[\w\u4e00-\u9fa5]+/g) || [];
-    setNewIdea({ tags });
-  };
+    },
+    [canSubmit, createIdea, title, content, isPublic, tags, clearMatches],
+  );
 
   return (
-    <div className="bg-gray-50 rounded-lg border border-gray-200 p-4 h-full flex flex-col">
-      <h2 className="text-xl font-bold text-gray-800 mb-4">记录你的灵感</h2>
-      
-      <form onSubmit={handleSubmit} className="flex flex-col flex-1">
-        {/* Author Input */}
-        <div className="mb-3">
-          <label htmlFor="author" className="block text-sm font-medium text-gray-700 mb-1">
-            你的名字
+    <div className="flex h-full flex-col">
+      <form onSubmit={handleSubmit} className="flex flex-1 flex-col gap-3 p-4">
+        <div className="flex items-baseline justify-between">
+          <h2 className="text-[14px] font-semibold">记录灵感</h2>
+          <span className="text-[11px] text-foreground-subtle">
+            {isGuest ? '以访客身份发布' : `以 ${viewer?.displayName} 发布`}
+          </span>
+        </div>
+
+        {isGuest && (
+          <p className="rounded-lg bg-accent-soft px-3 py-2 text-[11.5px] leading-relaxed text-accent">
+            未登录也可以发表公开灵感。
+            <Link href="/login" className="underline underline-offset-2 hover:no-underline">
+              登录
+            </Link>
+            后可以发布私密灵感并管理自己的内容。
+          </p>
+        )}
+
+        <div>
+          <label htmlFor="idea-title" className="sr-only">
+            标题
           </label>
           <input
+            id="idea-title"
             type="text"
-            id="author"
-            placeholder="请输入你的名字"
-            className="w-full px-4 py-2 rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            value={author}
-            onChange={(e) => setAuthor(e.target.value)}
+            placeholder="一句话概括你的想法"
+            maxLength={MAX_TITLE}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            className="w-full rounded-lg border bg-surface px-3 py-2 text-[14px] font-medium
+                       placeholder:font-normal placeholder:text-foreground-subtle
+                       focus:border-accent-ring focus:outline-none"
           />
         </div>
-        
-        {/* Title Input */}
-        <input
-          type="text"
-          placeholder="标题"
-          className="w-full px-4 py-2 rounded-lg border border-gray-200 mb-3 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-          value={newIdea.title}
-          onChange={(e) => setNewIdea({ title: e.target.value })}
-        />
-        
-        {/* Content Input */}
-        <textarea
-          placeholder="写下你的想法...支持使用 @提及成员或 #添加标签"
-          className="w-full px-4 py-2 rounded-lg border border-gray-200 mb-3 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent flex-1 min-h-[150px] resize-none"
-          value={newIdea.content}
-          onChange={handleContentChange}
-        />
-        
-        {/* Tags Preview */}
-        {newIdea.tags.length > 0 && (
-          <div className="flex flex-wrap gap-2 mb-3">
-            {newIdea.tags.map((tag, index) => (
-              <span
-                key={index}
-                className="inline-flex items-center px-2 py-1 rounded-full text-xs font-medium bg-blue-50 text-blue-600"
-              >
-                {tag}
-              </span>
-            ))}
-          </div>
-        )}
-        
-        {/* Permission Selection */}
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-4">
-            <label className="flex items-center gap-2 cursor-pointer">
-              <FiUnlock className="text-gray-400" />
-              <span className={`text-sm font-medium ${
-                newIdea.isPublic ? 'text-blue-600' : 'text-gray-500'
-              }`}>
-                公开
-              </span>
-              <input
-                type="radio"
-                name="permission"
-                value="public"
-                checked={newIdea.isPublic}
-                onChange={() => setNewIdea({ isPublic: true })}
-                className="hidden"
-              />
-            </label>
-            
-            <label className="flex items-center gap-2 cursor-pointer">
-              <FiLock className="text-gray-400" />
-              <span className={`text-sm font-medium ${
-                !newIdea.isPublic ? 'text-blue-600' : 'text-gray-500'
-              }`}>
-                私有
-              </span>
-              <input
-                type="radio"
-                name="permission"
-                value="private"
-                checked={!newIdea.isPublic}
-                onChange={() => setNewIdea({ isPublic: false })}
-                className="hidden"
-              />
-            </label>
+
+        <div className="flex min-h-0 flex-1 flex-col">
+          <label htmlFor="idea-content" className="sr-only">
+            内容
+          </label>
+          <textarea
+            id="idea-content"
+            placeholder="展开说说。支持 #标签……"
+            maxLength={MAX_CONTENT}
+            value={content}
+            onChange={(e) => handleContentChange(e.target.value)}
+            className="flex-1 resize-none rounded-lg border bg-surface px-3 py-2 text-[13.5px]
+                       leading-relaxed placeholder:text-foreground-subtle
+                       focus:border-accent-ring focus:outline-none"
+          />
+          <div className="mt-1 flex items-center justify-between text-[11px] text-foreground-subtle">
+            <div className="flex flex-wrap gap-1">
+              {tags.map((tag) => (
+                <span key={tag} className="rounded-full bg-surface-muted px-1.5 py-0.5">
+                  #{tag}
+                </span>
+              ))}
+            </div>
+            <span aria-live="polite">
+              {content.length}/{MAX_CONTENT}
+            </span>
           </div>
         </div>
-        
-        {/* Submit Button */}
+
+        <fieldset className="flex items-center gap-3">
+          <legend className="sr-only">可见性</legend>
+          <label
+            className={`flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[12px] transition-colors ${
+              isPublic ? 'border-accent-ring bg-accent-soft text-accent' : 'text-foreground-muted'
+            }`}
+          >
+            <input
+              type="radio"
+              name="visibility"
+              checked={isPublic}
+              onChange={() => setIsPublic(true)}
+              className="sr-only"
+            />
+            <FiUnlock size={12} aria-hidden />
+            公开
+          </label>
+
+          <label
+            className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[12px] transition-colors ${
+              !isPublic
+                ? 'border-accent-ring bg-accent-soft text-accent'
+                : 'text-foreground-muted'
+            } ${isGuest ? 'cursor-not-allowed opacity-40' : 'cursor-pointer'}`}
+            title={isGuest ? '登录后才能发布私密灵感' : undefined}
+          >
+            <input
+              type="radio"
+              name="visibility"
+              checked={!isPublic}
+              disabled={isGuest}
+              onChange={() => setIsPublic(false)}
+              className="sr-only"
+            />
+            <FiLock size={12} aria-hidden />
+            私密
+          </label>
+        </fieldset>
+
+        {error && (
+          <p role="alert" className="rounded-md bg-danger-soft px-2.5 py-1.5 text-[12px] text-danger">
+            {error}
+          </p>
+        )}
+
         <button
           type="submit"
-          className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded-lg transition-colors flex items-center justify-center gap-2"
+          disabled={!canSubmit}
+          className="flex items-center justify-center gap-1.5 rounded-lg bg-accent py-2
+                     text-[13px] font-medium text-white transition-colors
+                     hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45"
         >
-          发布并碰撞灵感
-          <FiSend size={16} />
+          {submitting ? '发布中…' : '发布'}
+          {!submitting && <FiSend size={13} aria-hidden />}
         </button>
+
+        {justPosted && (
+          <p role="status" className="text-center text-[12px] text-accent">
+            已发布
+          </p>
+        )}
       </form>
-      
-      {/* Collision Result Preview */}
-      <div className="mt-6 p-3 bg-white rounded-lg border border-gray-200">
-        <h3 className="text-sm font-semibold text-gray-700 mb-2">碰撞结果预览：</h3>
-        <p className="text-sm text-gray-500">
-          提交后，这里将显示相关的历史灵感...
-        </p>
+
+      {/* Live semantic matches */}
+      <div className="border-t p-4">
+        <div className="mb-2 flex items-center gap-1.5 text-[11.5px] font-medium text-foreground-subtle">
+          <FiZap size={12} aria-hidden />
+          共鸣
+          {matchesLoading && <span className="animate-pulse">· 检索中</span>}
+        </div>
+
+        {matches.length === 0 ? (
+          <p className="text-[11.5px] leading-relaxed text-foreground-subtle">
+            开始输入后，这里会显示团队里语义相近的旧想法。
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-1.5" aria-label="相似灵感">
+            {matches.map(({ idea, similarity }) => (
+              <li
+                key={idea.id}
+                className="rounded-lg border bg-surface p-2.5 text-[12px] leading-snug"
+              >
+                <p className="line-clamp-1 font-medium">{idea.title}</p>
+                <p className="mt-0.5 text-[11px] text-foreground-subtle">
+                  {idea.authorLabel} · 相似度 {Math.round(similarity * 100)}%
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   );
-};
-
-export default IdeaInput;
+}

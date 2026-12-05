@@ -1,119 +1,196 @@
 'use client';
-import React from 'react';
-import { FiSearch, FiFilter, FiChevronDown, FiTrendingUp, FiUsers, FiPlus } from 'react-icons/fi';
+
+import { useEffect } from 'react';
+import Link from 'next/link';
+import {
+  FiSearch,
+  FiTrendingUp,
+  FiClock,
+  FiUser,
+  FiGlobe,
+  FiLogOut,
+  FiLogIn,
+} from 'react-icons/fi';
 import { useAppStore } from '../store/useAppStore';
 
-const Navigation: React.FC = () => {
+/**
+ * Left rail: identity, feed scope, sort order, search.
+ *
+ * Replaces the old Navigation, which was ~40% hardcoded placeholder UI
+ * ("# 产品设计组", "# 市场营销制暴") with no data behind it. Everything here
+ * drives real state.
+ */
+export default function Navigation() {
   const {
-    searchQuery,
-    setSearchQuery,
+    viewer,
+    feedMode,
+    setFeedMode,
     sortBy,
     setSortBy,
-    selectedGroup,
-    setSelectedGroup,
+    search,
+    setSearch,
+    fetchIdeas,
+    signOut,
   } = useAppStore();
 
-  const groups = [
-    { id: 'hot', name: '热门', icon: <FiTrendingUp className="mr-2" /> },
-    { id: 'my-groups', name: '我的小组', icon: <FiUsers className="mr-2" /> },
-    { id: 'create-group', name: '创建小组', icon: <FiPlus className="mr-2" /> },
-  ];
+  const isSignedIn = Boolean(viewer?.id);
+
+  // Debounce the search box so typing doesn't fire a request per keystroke.
+  useEffect(() => {
+    const handle = setTimeout(() => {
+      void fetchIdeas();
+    }, 350);
+    return () => clearTimeout(handle);
+  }, [search, fetchIdeas]);
 
   return (
-    <div className="flex flex-col h-full bg-white border-r border-gray-200 p-4">
-      {/* Logo */}
-      <div className="flex items-center gap-2 mb-6">
-        <div className="w-8 h-8 bg-blue-600 rounded-full flex items-center justify-center">
-          <span className="text-white font-bold">T</span>
+    <aside className="flex h-full flex-col gap-6 p-4">
+      <div className="flex items-center gap-2.5">
+        <div
+          aria-hidden
+          className="grid h-8 w-8 place-items-center rounded-lg bg-accent text-sm font-semibold text-white"
+        >
+          火
         </div>
-        <h1 className="text-xl font-bold text-gray-800">Team Spark</h1>
+        <div>
+          <h1 className="text-[15px] font-semibold leading-tight tracking-tight">Team Spark</h1>
+          <p className="text-[11px] leading-tight text-foreground-subtle">团队灵感共鸣</p>
+        </div>
       </div>
 
-      {/* Search Bar */}
-      <div className="relative mb-6">
-        <FiSearch className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" />
+      <div className="relative">
+        <FiSearch
+          aria-hidden
+          className="absolute left-3 top-1/2 -translate-y-1/2 text-foreground-subtle"
+          size={15}
+        />
+        <label htmlFor="feed-search" className="sr-only">
+          搜索灵感
+        </label>
         <input
-          type="text"
-          placeholder="搜索创意、标签或团队成员..."
-          className="w-full pl-10 pr-4 py-2 rounded-lg border border-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
+          id="feed-search"
+          type="search"
+          placeholder="搜索标题、内容或标签"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="w-full rounded-lg border bg-surface py-2 pl-9 pr-3 text-[13px]
+                     placeholder:text-foreground-subtle focus:border-accent-ring focus:outline-none"
         />
       </div>
 
-      {/* Main Navigation */}
-      <nav className="space-y-2">
-        <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-semibold text-gray-500 uppercase">浏览</span>
-        </div>
+      <nav className="flex flex-col gap-5" aria-label="浏览">
+        <section>
+          <h2 className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">
+            范围
+          </h2>
+          <ul className="flex flex-col gap-0.5">
+            <li>
+              <button
+                type="button"
+                onClick={() => setFeedMode('all')}
+                aria-current={feedMode === 'all' ? 'page' : undefined}
+                className={navItemClass(feedMode === 'all')}
+              >
+                <FiGlobe size={15} aria-hidden />
+                灵感广场
+              </button>
+            </li>
+            <li>
+              <button
+                type="button"
+                onClick={() => setFeedMode('mine')}
+                disabled={!isSignedIn}
+                title={isSignedIn ? undefined : '登录后可用'}
+                aria-current={feedMode === 'mine' ? 'page' : undefined}
+                className={`${navItemClass(feedMode === 'mine')} disabled:cursor-not-allowed disabled:opacity-40`}
+              >
+                <FiUser size={15} aria-hidden />
+                我的灵感
+              </button>
+            </li>
+          </ul>
+        </section>
 
-        {/* Group Items */}
-        <div className="space-y-1">
-          {groups.map((group) => (
+        <section>
+          <h2 className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-foreground-subtle">
+            排序
+          </h2>
+          <div className="flex gap-1.5 px-1" role="group" aria-label="排序方式">
             <button
-              key={group.id}
-              onClick={() => setSelectedGroup(group.id)}
-              className={`flex items-center w-full px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                selectedGroup === group.id
-                  ? 'bg-blue-50 text-blue-600'
-                  : 'text-gray-700 hover:bg-gray-50'
-              }`}
-            >
-              {group.icon}
-              {group.name}
-            </button>
-          ))}
-        </div>
-
-        {/* Sort Options */}
-        <div className="mt-6">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-semibold text-gray-500 uppercase">排序方式</span>
-          </div>
-          <div className="flex gap-2">
-            <button
+              type="button"
               onClick={() => setSortBy('latest')}
-              className={`flex items-center px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                sortBy === 'latest'
-                  ? 'bg-blue-50 text-blue-600'
-                  : 'text-gray-700 hover:bg-gray-50'
-              }`}
+              aria-pressed={sortBy === 'latest'}
+              className={pillClass(sortBy === 'latest')}
             >
-              最新想法
+              <FiClock size={13} aria-hidden />
+              最新
             </button>
             <button
+              type="button"
               onClick={() => setSortBy('popular')}
-              className={`flex items-center px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                sortBy === 'popular'
-                  ? 'bg-blue-50 text-blue-600'
-                  : 'text-gray-700 hover:bg-gray-50'
-              }`}
+              aria-pressed={sortBy === 'popular'}
+              className={pillClass(sortBy === 'popular')}
             >
+              <FiTrendingUp size={13} aria-hidden />
               热门
             </button>
           </div>
-        </div>
-
-        {/* User's Groups */}
-        <div className="mt-6">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-semibold text-gray-500 uppercase">我的小组</span>
-          </div>
-          <div className="space-y-1">
-            <button className="flex items-center w-full px-3 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50">
-              # 产品设计组
-            </button>
-            <button className="flex items-center w-full px-3 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50">
-              # 市场营销制暴
-            </button>
-            <button className="flex items-center w-full px-3 py-2 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50">
-              # 技术探索
-            </button>
-          </div>
-        </div>
+        </section>
       </nav>
-    </div>
-  );
-};
 
-export default Navigation;
+      <div className="mt-auto border-t pt-3">
+        {viewer === null ? (
+          <div className="h-9 animate-pulse rounded-md bg-surface-muted" aria-hidden />
+        ) : isSignedIn ? (
+          <div className="flex items-center gap-2">
+            <div
+              aria-hidden
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent"
+            >
+              {viewer.displayName.slice(0, 1)}
+            </div>
+            <span className="min-w-0 flex-1 truncate text-[13px]" title={viewer.displayName}>
+              {viewer.displayName}
+            </span>
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              className="rounded-md p-1.5 text-foreground-subtle transition-colors hover:bg-surface-muted hover:text-foreground"
+              title="退出登录"
+              aria-label="退出登录"
+            >
+              <FiLogOut size={14} />
+            </button>
+          </div>
+        ) : (
+          <Link
+            href="/login"
+            className="flex items-center justify-center gap-1.5 rounded-lg border bg-surface
+                       py-2 text-[13px] font-medium transition-colors hover:bg-surface-muted"
+          >
+            <FiLogIn size={14} aria-hidden />
+            登录
+          </Link>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+function navItemClass(active: boolean): string {
+  return [
+    'flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors',
+    active
+      ? 'bg-accent-soft text-accent'
+      : 'text-foreground-muted hover:bg-surface-muted hover:text-foreground',
+  ].join(' ');
+}
+
+function pillClass(active: boolean): string {
+  return [
+    'flex items-center gap-1 rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors',
+    active
+      ? 'bg-surface text-foreground shadow-sm ring-1 ring-border'
+      : 'text-foreground-muted hover:text-foreground',
+  ].join(' ');
+}
