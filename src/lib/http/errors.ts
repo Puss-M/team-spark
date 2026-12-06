@@ -56,6 +56,8 @@ export const badRequest = (
 export const unauthorized = (message = '请先登录') => new AppError('unauthorized', message);
 export const forbidden = (message = '没有权限执行该操作') => new AppError('forbidden', message);
 export const notFound = (message = '资源不存在') => new AppError('not_found', message);
+export const rateLimited = (message = '请求过于频繁，请稍后再试') =>
+  new AppError('rate_limited', message);
 export const upstreamFailure = (message = '上游服务暂时不可用') =>
   new AppError('upstream_failure', message);
 

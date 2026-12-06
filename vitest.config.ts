@@ -24,8 +24,9 @@ export default defineConfig({
     exclude: ['.next/**', 'node_modules/**', 'e2e/**'],
     // 覆盖率门禁是"不许倒退"的底线：只往上调，绝不为了过 CI 往下调。
     //
-    // 实测（补完 domain/similarity、api-routes 之后）：
-    //   整体 lines 38 / branches 79 / functions 68
+    // 实测（补完 mappers 与 rateLimit 之后）：
+    //   整体 lines 49 / branches 84 / functions 79
+    //   mappers.ts 100%（补测前 6%）
     //
     // 分母里有三块**刻意 exclude 或天然低覆盖、且不该靠单测硬凑**的代码：
     //   - src/lib/supabase/**：PostgREST/SSR 适配层，真值只能靠真实项目集成测试，
@@ -33,8 +34,8 @@ export default defineConfig({
     //   - src/lib/services/**：组合根，只做装配，没有值得测的分支
     //   - src/lib/ai 的模型加载分支：无网络不可达
     //
-    // 地板钉在**真实可达**的水平，用来拦"有人删了测试"这类回归；
-    // 目标仍是 lines 70，随 supabase 集成测试补齐后逐级上调。
+    // 地板跟着实测往上抬，用来拦"有人删了测试"这类回归；
+    // 目标仍是 lines 70，随 supabase 集成测试补齐后继续上调。
     coverage: {
       provider: 'v8',
       reporter: ['text', 'lcov', 'json-summary'],
@@ -51,10 +52,10 @@ export default defineConfig({
         'src/lib/services/**',
       ],
       thresholds: {
-        lines: 35,
-        functions: 60,
-        branches: 70,
-        statements: 35,
+        lines: 46,
+        functions: 76,
+        branches: 82,
+        statements: 46,
       },
     },
   },

@@ -13,14 +13,19 @@ import { expect, test } from '@playwright/test';
  *    noise from the placeholder Supabase host is environment, not a defect
  */
 
+// Only *transport* noise from the absent backend is tolerated. A bare
+// `/supabase/i` filter used to be here, and it matched every message mentioning
+// the word — including real application errors that happened to name the
+// client. These patterns are narrow on purpose: they describe failed network
+// requests, not code that threw.
 const ENV_NOISE = [
   /placeholder\.supabase\.co/i,
   /ERR_NAME_NOT_RESOLVED/i,
   /net::ERR_/i,
   /Failed to fetch/i,
-  /WebSocket/i,
-  /supabase/i,
   /Failed to load resource/i,
+  /WebSocket connection to .* failed/i,
+  /fetch failed/i,
 ];
 
 test.describe('home page smoke', () => {
