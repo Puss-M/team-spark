@@ -1,0 +1,26 @@
+{
+  "documents": [
+    ["room", "ROOM-17 静音区预约", "安静自习时提前订一个无声工位，不用在办公室找空座。"],
+    ["noise", "ROOM-71 噪声地图", "在平面图上显示办公室的噪声强度，不提供预约。"],
+    ["loan", "KIT-204 设备借还", "用手机扫码记录借出的转接头和相机，支持到期提醒。"],
+    ["repair", "KIT-240 设备维修", "报修损坏的相机和转接头，并跟踪维修进度。"],
+    ["lunch", "午餐拼桌", "中午匹配附近想一起吃饭的同事，组成四人饭搭子。"],
+    ["menu", "每周菜单", "汇总食堂的营养信息，提前查看午餐菜品。"],
+    ["handoff", "Async shift handoff", "Leave a written update for the incoming operator: current state and next steps."],
+    ["meeting", "Meeting recap", "Capture decisions after the weekly planning call and email a short summary."],
+    ["private", "ROOM-17 声学改造草稿", "记录静音区的改造预算和施工排期。", "mei"],
+    ["water", "Water refill map", "Show accessible drinking fountains near each office entrance."]
+  ],
+  "queries": [
+    ["id-room", "identifier", "ROOM-17", null, ["room"]],
+    ["id-kit", "identifier", "KIT-204", null, ["loan"]],
+    ["id-neighbor", "identifier", "KIT-240", null, ["repair"]],
+    ["zh-book", "zh", "静音区预约", null, ["room"]],
+    ["zh-food", "zh", "食堂午餐菜单", null, ["menu"]],
+    ["zh-draft", "zh", "改造预算", "mei", ["private"]],
+    ["para-seat", "paraphrase", "我想先占个没人说话的座位", null, ["room"]],
+    ["para-lunch", "paraphrase", "想找个伙伴共进一餐", null, ["lunch"]],
+    ["para-handoff", "paraphrase", "brief the colleague taking over my duty", null, ["handoff"]],
+    ["para-water", "paraphrase", "where can I fill my bottle", null, ["water"]]
+  ]
+}
