@@ -15,7 +15,8 @@
     "db:up": "docker compose up -d db",
     "db:migrate": "sh scripts/db-migrate.sh",
     "demo:retrieval": "node scripts/retrieval-demo.mjs",
-    "test:demo": "node --test scripts/retrieval-demo.test.mjs"
+    "test:demo": "node --test scripts/retrieval-demo.test.mjs",
+    "bench:retrieval": "vite-node benchmarks/run.ts"
   },
   "dependencies": {
     "@supabase/ssr": "^0.8.0",
