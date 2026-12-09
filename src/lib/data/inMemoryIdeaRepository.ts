@@ -17,6 +17,7 @@
 import type { IdeaRepository } from '../../domain/ports';
 import type { CreateIdeaInput, UpdateIdeaInput } from '../../domain/schemas';
 import type { Comment, Idea, IdeaMatch, ListIdeasQuery, Page, Viewer } from '../../domain/types';
+import { isVisible } from '../../domain/visibility';
 import { rankMatches } from '../../domain/similarity';
 import { badRequest, forbidden, notFound, unauthorized } from '../http/errors';
 
@@ -28,10 +29,6 @@ function cloneIdea(idea: Idea): Idea {
     tags: [...idea.tags],
     ...(idea.embedding ? { embedding: [...idea.embedding] } : {}),
   };
-}
-
-function isVisible(idea: Idea, viewer: Viewer): boolean {
-  return idea.isPublic || (viewer.id !== null && idea.authorId === viewer.id);
 }
 
 function matchesSearch(idea: Idea, needle: string): boolean {
