@@ -3,13 +3,13 @@ import { createStubEmbedder } from '../src/lib/ai/stubEmbedder';
 import { buildIdeaEmbeddingText } from '../src/lib/ai/text';
 import { rankMatches } from '../src/domain/similarity';
 import { isVisible } from '../src/domain/visibility';
-import { bm25, fuse, score } from './rankers';
+import { bm25, fuse, guard, score } from './rankers';
 
 type Pool = {
   documents: [string, string, string, string?][];
   queries: [string, string, string, string|null, string[]][];
 };
-const pool: Pool = JSON.parse(readFileSync(new URL('./workplace.json', import.meta.url), 'utf8'));
+const pool: Pool = JSON.parse(readFileSync(new URL(process.argv.includes('--heldout') ? './workplace-heldout.json' : './workplace.json', import.meta.url), 'utf8'));
 const modelDirectory = process.env.TEAM_SPARK_LOCAL_MODELS;
 const variant = modelDirectory ? 'minilm' : 'hash';
 const embedder = await (async () => {
@@ -36,12 +36,12 @@ for (const [id, group, query, viewerId, judgments] of pool.queries) {
   const vector = rankMatches(await embedder.embed(query),visible,{threshold:Number.EPSILON,limit:visible.length})
     .map(result=>result.idea.id);
   const hybrid = fuse(lexical,vector);
-  for (const [method, ids] of Object.entries({bm25:lexical,[variant]:vector,rrf:hybrid})) {
+  for (const [method, ids] of Object.entries({bm25:lexical,[variant]:vector,rrf:hybrid, guarded:guard(query,visible,hybrid)})) {
     rows.push({id,group,method,top3:ids.slice(0,3),...score(ids,judgments)});
   }
 }
 for (const group of ['all', ...new Set(rows.map(r=>r.group))]) {
-  for (const method of ['bm25',variant,'rrf']) {
+  for (const method of ['bm25',variant,'rrf','guarded']) {
     const part = rows.filter(r=>(group==='all'||r.group===group)&&r.method===method);
     const mean = (key: 'hit'|'rr') => (part.reduce((s,r)=>s+r[key],0)/part.length).toFixed(3);
     console.log([group,method,'n='+part.length,'Hit@1='+mean('hit'),'MRR@3='+mean('rr')].join('\t'));

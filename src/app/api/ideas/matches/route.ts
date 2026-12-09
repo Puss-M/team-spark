@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { bm25, fuse, guard } from '../../../../domain/hybridRanking';
+import { buildIdeaEmbeddingText } from '../../../../lib/ai/text';
 import { matchIdeasSchema } from '../../../../domain/schemas';
 import { badRequest, withErrorHandling } from '../../../../lib/http/errors';
 import { getViewer } from '../../../../lib/auth/session';
@@ -50,12 +52,22 @@ export const POST = withErrorHandling(async (request: NextRequest) => {
     embedding = await embedder.embed(text!);
   }
 
-  const matches = await ideas.matchByEmbedding(embedding, {
+  const rerank = Boolean(text && parsed.data.ranking === 'guarded-hybrid');
+  const candidates = await ideas.matchByEmbedding(embedding, {
     threshold,
-    limit,
+    limit: rerank ? Math.min(50, limit * 3) : limit,
     ...(excludeIdeaId ? { excludeIdeaId } : {}),
     viewer,
   });
 
+  let matches = candidates;
+  if (rerank && text) {
+    // Only rerank the already-visible candidate window. Preserve cosine scores;
+    // thresholds and RLS still apply before ranking.
+    const docs = candidates.map(({idea}) => ({id: idea.id, text: buildIdeaEmbeddingText(idea)}));
+    const byId = new Map(candidates.map(match => [match.idea.id, match]));
+    const fused = fuse(bm25(text, docs), candidates.map(match => match.idea.id));
+    matches = guard(text, docs, fused).slice(0, limit).map(id => byId.get(id)!);
+  }
   return NextResponse.json({ matches }, { headers: { 'Cache-Control': 'private, no-store' } });
 });

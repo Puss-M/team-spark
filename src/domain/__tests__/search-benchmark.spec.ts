@@ -21,3 +21,19 @@ describe('offline retrieval benchmark', () => {
     expect(score([], ['anything'])).toEqual({hit:0,rr:0});
   });
 });
+
+import {guard} from '../hybridRanking';
+describe('literal guard', () => {
+  const docs = [{id:'x',text:'PASS-4020 预算清单'}, {id:'y',text:'PASS-402 搬迁预算清单'}];
+  it('does not treat a ticket prefix as an identifier match', () => {
+    expect(guard('ＰＡＳＳ-402',docs,['x','y'])).toEqual(['y','x']);
+  });
+  it('protects a unique Chinese phrase but not an ambiguous one', () => {
+    expect(guard('搬迁预算',docs,['x','y'])).toEqual(['y','x']);
+    expect(guard('预算清单',docs,['x','y'])).toEqual(['x','y']);
+  });
+  it('never introduces missing candidates or alters a paraphrase', () => {
+    expect(guard('PASS-402',docs,['x'])).toEqual(['x']);
+    expect(guard('where to sit',docs,['x','y'])).toEqual(['x','y']);
+  });
+});

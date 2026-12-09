@@ -109,6 +109,7 @@ export const api = {
   },
 
   matchIdeas(input: {
+    ranking?: 'semantic' | 'guarded-hybrid';
     ideaId?: string;
     text?: string;
     threshold?: number;

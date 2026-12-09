@@ -64,6 +64,7 @@ export const listIdeasSchema = z.object({
 export type ListIdeasInput = z.infer<typeof listIdeasSchema>;
 
 export const matchIdeasSchema = z.object({
+  ranking: z.enum(['semantic', 'guarded-hybrid']).default('semantic'),
   /** Either an existing idea to base the search on… */
   ideaId: z.string().uuid().optional(),
   /** …or free text to match against (used by the compose box as you type). */

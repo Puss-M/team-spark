@@ -270,6 +270,29 @@ describe('POST /api/ideas/matches', () => {
     expect(body.matches.length).toBeGreaterThan(0);
   });
 
+  it('only opts free-text requests into the literal guard; keeps cosine and limit', async () => {
+    const text = 'PASS-402';
+    const embedder = createStubEmbedder();
+    const primary = await embedder.embed(text);
+    const weaker = await embedder.embed('PASS-402 office desk');
+    const other = await ctx.repo.create({title:'General guide',content:'Welcome',isPublic:true,tags:[]},alice,primary);
+    const exact = await ctx.repo.create({title:text,content:'Replacement card',isPublic:true,tags:[]},alice,weaker);
+    const search = async (ranking?: string) => {
+      const res = await matchIdeas(jsonRequest('http://localhost/api/ideas/matches', 'POST', {
+        text, threshold:0, limit:1, ...(ranking ? {ranking} : {}),
+      }) as never);
+      expect(res.status).toBe(200);
+      const {matches} = await res.json();
+      expect(matches).toHaveLength(1);
+      return matches[0];
+    };
+    const ordinary = await search();
+    const guarded = await search('guarded-hybrid');
+    expect(ordinary.idea.id).toBe(other.id);
+    expect(guarded.idea.id).toBe(exact.id);
+    expect(guarded.similarity).toBeLessThan(ordinary.similarity);
+  });
+
   it('404s for an unknown ideaId', async () => {
     const res = await matchIdeas(
       jsonRequest('http://localhost/api/ideas/matches', 'POST', {
