@@ -1,0 +1,21 @@
+{
+  "documents": [
+    ["ticket", "PASS-402 门禁卡挂失", "丢了通行证，先停用旧卡再补办。"],
+    ["badge", "PASS-4020 访客卡领取", "前台发放临时门禁卡，离开前交还。"],
+    ["receipt", "报销进度", "展示审批状态与预计到账时间。"],
+    ["receipt-help", "报销材料清单", "提交交通凭证、金额与行程单。"],
+    ["caption", "Live captions", "Display real-time subtitles for colleagues during presentations."],
+    ["break", "Stretch reminder", "Prompt desk workers to move between calls."],
+    ["bike", "Cycle parking map", "Find a secure rack with space for a bicycle near the building."],
+    ["private", "搬迁预算清单", "个人草稿，预估搬办公室的成本。", "rui"]
+  ],
+  "queries": [
+    ["lost-pass", "identifier", "PASS-402", null, ["ticket"]],
+    ["visitor-pass", "identifier", "PASS-4020", null, ["badge"]],
+    ["cost-status", "zh", "报销进度", null, ["receipt"]],
+    ["moving-cost", "zh", "预算清单", "rui", ["private"]],
+    ["bike-slot", "paraphrase", "where can I lock my two-wheeler", null, ["bike"]],
+    ["meeting-text", "paraphrase", "read what the speaker is saying on screen", null, ["caption"]],
+    ["expense-proof", "paraphrase", "打车费要交哪些证明", null, ["receipt-help"]]
+  ]
+}
