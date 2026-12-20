@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/Puss-M/team-spark/actions/workflows/ci.yml/badge.svg)](https://github.com/Puss-M/team-spark/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/Puss-M/team-spark/actions/workflows/codeql.yml/badge.svg)](https://github.com/Puss-M/team-spark/actions/workflows/codeql.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![No Claude](https://img.shields.io/badge/Custom%20license-No%20Claude-b42318.svg)](LICENSE)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black.svg?logo=nextdotjs)](package.json)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6.svg?logo=typescript)](#)
 
@@ -134,4 +134,4 @@ npm run db:migrate    # 本地库 + RLS 断言
 
 ## License
 
-[MIT](LICENSE)
+[No Claude](LICENSE)
