@@ -32,6 +32,16 @@
 
 ---
 
+## 在线体验
+
+**[spark.gofintech.cn](https://spark.gofintech.cn)** · 线上运行 `master` 重写版（Next.js 16.5.3）。
+
+<p align="center"><img src="docs/screenshots/login.png" width="300" alt="Team Spark 登录页：输入邮箱获取一次性登录链接"/></p>
+
+> 灵感流的读取与登录依赖 Supabase 项目可用；若页面提示数据库暂时不可用，请按下方「在本地把它**完整**跑起来」用 Docker 启动本地 pgvector 验证，无需云端账号。
+
+---
+
 ## 快速开始
 
 需要 Node 22+ 与 Docker（仅用于本地数据库验证）。
