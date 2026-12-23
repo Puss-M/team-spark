@@ -26,7 +26,10 @@ export async function createSupabaseServerClient(): Promise<SupabaseClient<Datab
 
   const cookieStore = await cookies();
 
+  const schema = (process.env.NEXT_PUBLIC_SUPABASE_SCHEMA || 'public') as 'public';
+
   return createServerClient<Database>(url, key, {
+    db: { schema },
     cookies: {
       getAll() {
         return cookieStore.getAll();
