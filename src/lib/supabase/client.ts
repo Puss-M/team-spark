@@ -22,5 +22,9 @@ export function createBrowserSupabaseClient(): SupabaseClient<Database> {
     );
   }
 
-  return createBrowserClient<Database>(url, key);
+  // Production uses a dedicated PostgREST schema so the rewritten app can share a
+  // free-plan Supabase project without colliding with legacy/NutriSnap tables.
+  const schema = (process.env.NEXT_PUBLIC_SUPABASE_SCHEMA || 'public') as 'public';
+
+  return createBrowserClient<Database>(url, key, { db: { schema } });
 }

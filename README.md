@@ -55,6 +55,8 @@ npm run dev
 
 首页即是应用本身：左侧浏览与排序，中间灵感流，右侧记录区（输入时实时显示语义相近的旧想法）。
 
+> 生产环境通过 `NEXT_PUBLIC_SUPABASE_SCHEMA=team_spark` 使用独立的 PostgREST schema（默认 `public`，本地与 CI 不变），让重写版与同一 Supabase 项目里的旧表、NutriSnap 数据互不干扰。
+
 ### 在本地把它**完整**跑起来（无需 Supabase 账号）
 
 ```bash
